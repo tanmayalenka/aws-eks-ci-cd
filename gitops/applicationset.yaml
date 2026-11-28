@@ -1,0 +1,64 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: java-microservices
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          # document-service
+          - service: document-service
+            env: dev
+            namespace: document-service
+            valuesFile: gitops/envs/dev/document-service.yaml
+          - service: document-service
+            env: prod
+            namespace: document-service
+            valuesFile: gitops/envs/prod/document-service.yaml
+          # ai-service
+          - service: ai-service
+            env: dev
+            namespace: ai-service
+            valuesFile: gitops/envs/dev/ai-service.yaml
+          - service: ai-service
+            env: prod
+            namespace: ai-service
+            valuesFile: gitops/envs/prod/ai-service.yaml
+  template:
+    metadata:
+      name: '{{service}}-{{env}}'
+      annotations:
+        # ---- Image Updater: ECR image list ----
+        argocd-image-updater.argoproj.io/image-list: >-
+          {{service}}=123456789012.dkr.ecr.us-east-1.amazonaws.com/{{service}}
+
+        # ---- Strategy: newest build (SHA tags) ----
+        argocd-image-updater.argoproj.io/{{service}}.update-strategy: newest-build
+
+        # ---- Write back to Git, not ArgoCD API ----
+        argocd-image-updater.argoproj.io/write-back-method: git
+        argocd-image-updater.argoproj.io/write-back-target: >-
+          helm:{{valuesFile}}
+      labels:
+        app: '{{service}}'
+        env: '{{env}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://gitlab.com/org/platform-repo.git
+        targetRevision: main
+        path: 'charts/{{service}}'
+        helm:
+          valueFiles:
+            - values.yaml
+            - '../../{{valuesFile}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{namespace}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

@@ -1,0 +1,30 @@
+replicaCount: 3
+
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/document-service
+  tag: "sha-abc1234"            # promoted SHA only
+
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/prod-document-service
+
+env:
+  AWS_REGION: us-east-1
+  S3_BUCKET: prod-documents-bucket
+  S3_PREFIX: documents/
+  DB_HOST: prod-postgres.cluster-yyyy.us-east-1.rds.amazonaws.com
+  DB_PORT: "5432"
+  DB_NAME: appdb
+
+externalSecret:
+  enabled: true
+  secretName: document-service-db
+  key: password
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: "2"
+    memory: 2Gi

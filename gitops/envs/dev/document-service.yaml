@@ -1,0 +1,30 @@
+replicaCount: 1
+
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/document-service
+  tag: "sha-abc1234"            # placeholder; Image Updater replaces this
+
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/dev-document-service
+
+env:
+  AWS_REGION: us-east-1
+  S3_BUCKET: dev-documents-bucket
+  S3_PREFIX: documents/
+  DB_HOST: dev-postgres.cluster-xxxx.us-east-1.rds.amazonaws.com
+  DB_PORT: "5432"
+  DB_NAME: appdb
+
+externalSecret:
+  enabled: true
+  secretName: document-service-db
+  key: password
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

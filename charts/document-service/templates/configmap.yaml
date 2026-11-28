@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "document-service.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+data:
+  application.properties: |
+    app.s3.prefix={{ .Values.env.S3_PREFIX }}
+    spring.datasource.url=jdbc:postgresql://{{ .Values.env.DB_HOST }}:{{ .Values.env.DB_PORT }}/{{ .Values.env.DB_NAME }}

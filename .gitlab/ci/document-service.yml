@@ -1,0 +1,103 @@
+stages:
+  - test
+  - build
+  - scan
+  - push
+
+include:
+  - local: .gitlab/ci/templates.yml
+
+variables:
+  IMAGE_TAG: "sha-$CI_COMMIT_SHORT_SHA"
+  ECR_IMAGE: "$ECR_REGISTRY/$SERVICE_NAME"
+
+# ---------- TEST ----------
+unit-test:
+  extends: .maven-base
+  stage: test
+  script:
+    - mvn $MAVEN_CLI_OPTS -f "$SERVICE_PATH/pom.xml" verify
+  artifacts:
+    when: always
+    reports:
+      junit:
+        - $SERVICE_PATH/target/surefire-reports/TEST-*.xml
+
+helm-lint:
+  extends: .helm-lint
+  stage: test
+
+# ---------- BUILD (no AWS, no push) ----------
+build-image:
+  extends: .docker-dind
+  stage: build
+  variables:
+    BUILDX_CACHE: "$CI_PROJECT_DIR/.buildx-cache"
+  cache:
+    key: "buildx-$SERVICE_NAME"
+    paths:
+      - .buildx-cache
+  script:
+    - docker buildx create --use --driver docker-container --name builder
+    - docker buildx inspect --bootstrap
+    - >
+      docker buildx build
+      --platform linux/amd64
+      --file "$SERVICE_PATH/Dockerfile"
+      --tag "$SERVICE_NAME:$IMAGE_TAG"
+      --cache-from "type=local,src=$BUILDX_CACHE"
+      --cache-to "type=local,dest=$BUILDX_CACHE,mode=max"
+      --output "type=docker,dest=/tmp/$SERVICE_NAME.tar"
+      --provenance=false
+      "$SERVICE_PATH"
+  after_script:
+    - docker buildx rm builder || true
+  artifacts:
+    paths:
+      - /tmp/$SERVICE_NAME.tar
+    expire_in: 1 day
+
+# ---------- SCAN (before push) ----------
+scan-image:
+  extends: .trivy-base
+  stage: scan
+  needs: ["build-image"]
+  script:
+    - trivy clean --scan-cache || true
+    - trivy image --input "/tmp/$SERVICE_NAME.tar" --download-db-only
+    - trivy image --input "/tmp/$SERVICE_NAME.tar" --format cyclonedx --output sbom.cdx.json
+    - trivy image --input "/tmp/$SERVICE_NAME.tar" --exit-code 1 --severity HIGH,CRITICAL
+    - trivy image --input "/tmp/$SERVICE_NAME.tar" --exit-code 0 --severity UNKNOWN,LOW,MEDIUM
+  artifacts:
+    when: always
+    paths:
+      - sbom.cdx.json
+    expire_in: 30 days
+
+# ---------- PUSH (main only, after scan passes) ----------
+push-image:
+  extends:
+    - .aws-auth
+    - .docker-dind
+  stage: push
+  needs: ["scan-image"]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - aws ecr get-login-password --region "$AWS_REGION" \
+      | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+    - docker buildx create --use --driver docker-container --name builder
+    - docker buildx inspect --bootstrap
+    - >
+      docker buildx build
+      --platform linux/amd64
+      --file "$SERVICE_PATH/Dockerfile"
+      --tag "$ECR_IMAGE:$IMAGE_TAG"
+      --cache-from "type=registry,ref=$ECR_IMAGE:build-cache"
+      --cache-to "type=registry,ref=$ECR_IMAGE:build-cache,mode=max"
+      --provenance=false
+      --push
+      "$SERVICE_PATH"
+    - echo "Pushed $ECR_IMAGE:$IMAGE_TAG"
+  after_script:
+    - docker buildx rm builder || true

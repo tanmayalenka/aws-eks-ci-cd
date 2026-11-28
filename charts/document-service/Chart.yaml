@@ -1,0 +1,6 @@
+apiVersion: v2
+name: document-service
+description: Java microservice for document storage on S3 and metadata in RDS
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

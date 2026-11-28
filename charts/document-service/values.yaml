@@ -1,0 +1,76 @@
+replicaCount: 2
+
+image:
+  repository: ""                # set by Image Updater / env values
+  tag: ""                       # SHA tag set by Image Updater
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  name: document-service-sa
+  annotations: {}               # IRSA role-arn is injected per environment
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+management:
+  port: 8081
+
+probes:
+  liveness:
+    path: /actuator/health/liveness
+    initialDelaySeconds: 40
+    periodSeconds: 10
+    failureThreshold: 3
+  readiness:
+    path: /actuator/health/readiness
+    initialDelaySeconds: 20
+    periodSeconds: 5
+    failureThreshold: 3
+  startup:
+    path: /actuator/health/readiness
+    initialDelaySeconds: 10
+    periodSeconds: 5
+    failureThreshold: 30            # tolerate slow JVM + Flyway startup
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+env:
+  AWS_REGION: ""
+  S3_BUCKET: ""
+  S3_PREFIX: "documents/"
+  DB_HOST: ""
+  DB_PORT: "5432"
+  DB_NAME: "appdb"
+
+config:
+  JAVA_OPTS: "-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC"
+
+# Optional external secret reference for DB_PASSWORD
+externalSecret:
+  enabled: false
+  secretName: ""
+  key: ""
+
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Used by ArgoCD Image Updater
+imageUpdater:
+  enabled: true
